@@ -1,0 +1,40 @@
+---
+- name: Install nginx
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Remove default site
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: Reload nginx
+
+- name: Backend server config
+  ansible.builtin.copy:
+    dest: /etc/nginx/conf.d/backend.conf
+    mode: "0644"
+    content: |
+      server {
+          listen 80 default_server;
+          server_name _;
+          root /var/www/html;
+          add_header X-Backend $hostname always;
+          location / { try_files $uri $uri/ =404; }
+      }
+  notify: Reload nginx
+
+- name: Landing page
+  ansible.builtin.copy:
+    dest: /var/www/html/index.html
+    mode: "0644"
+    content: |
+      Hello from {{ inventory_hostname }} ({{ private_ip }})
+
+- name: Enable and start nginx
+  ansible.builtin.service:
+    name: nginx
+    state: started
+    enabled: true

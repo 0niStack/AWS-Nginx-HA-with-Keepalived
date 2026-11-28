@@ -1,0 +1,19 @@
+[proxies]
+%{ for i, ip in proxy_public_ips ~}
+proxy${i + 1} ansible_host=${ip} private_ip=${proxy_private_ips[i]} vrrp_state=${i == 0 ? "MASTER" : "BACKUP"} vrrp_priority=${150 - i * 50}
+%{ endfor ~}
+
+[backends]
+%{ for i, ip in backend_public_ips ~}
+backend${i + 1} ansible_host=${ip} private_ip=${backend_private_ips[i]}
+%{ endfor ~}
+
+[all:vars]
+ansible_user=ubuntu
+ansible_ssh_private_key_file=${ssh_private_key_path}
+ansible_python_interpreter=/usr/bin/python3
+aws_region=${region}
+vip_private_ip=${vip_private_ip}
+vip_eip_alloc_id=${vip_eip_alloc_id}
+vrrp_auth_pass=${vrrp_auth_pass}
+vrrp_router_id=51

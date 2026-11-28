@@ -1,0 +1,46 @@
+# Managed by Ansible
+global_defs {
+    router_id {{ inventory_hostname }}
+    script_user root
+}
+
+vrrp_script chk_nginx {
+    script "/usr/bin/curl -fs --max-time 2 http://127.0.0.1{{ health_path }}"
+    interval 2
+    timeout 3
+    fall 2
+    rise 2
+}
+
+vrrp_instance VI_1 {
+    state {{ vrrp_state }}
+    interface {{ ansible_default_ipv4.interface }}
+    virtual_router_id {{ vrrp_router_id }}
+    priority {{ vrrp_priority }}
+    advert_int 1
+
+    # AWS has no multicast, so VRRP runs unicast between the two proxies
+    unicast_src_ip {{ private_ip }}
+    unicast_peer {
+{% for h in groups['proxies'] if hostvars[h].private_ip != private_ip %}
+        {{ hostvars[h].private_ip }}
+{% endfor %}
+    }
+
+    authentication {
+        auth_type PASS
+        auth_pass {{ vrrp_auth_pass }}
+    }
+
+    # keepalived adds/removes the VIP on the OS interface;
+    # the notify script moves it on the AWS side.
+    virtual_ipaddress {
+        {{ vip_private_ip }}/32 dev {{ ansible_default_ipv4.interface }}
+    }
+
+    track_script {
+        chk_nginx
+    }
+
+    notify_master "/etc/keepalived/aws-master.sh"
+}

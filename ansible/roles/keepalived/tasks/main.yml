@@ -1,0 +1,65 @@
+---
+- name: Install keepalived, curl, unzip
+  ansible.builtin.apt:
+    name: [keepalived, curl, unzip]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# Ubuntu 24.04 has no awscli apt package, so use the official installer
+- name: Check AWS CLI
+  ansible.builtin.stat:
+    path: /usr/local/bin/aws
+  register: aws_cli_check
+
+- name: Download AWS CLI v2
+  ansible.builtin.get_url:
+    url: https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+    dest: /tmp/awscliv2.zip
+    mode: "0644"
+  when: not aws_cli_check.stat.exists
+
+- name: Unpack AWS CLI v2
+  ansible.builtin.unarchive:
+    src: /tmp/awscliv2.zip
+    dest: /tmp
+    remote_src: true
+    creates: /tmp/aws/install
+  when: not aws_cli_check.stat.exists
+
+- name: Install AWS CLI v2
+  ansible.builtin.command: /tmp/aws/install
+  args:
+    creates: /usr/local/bin/aws
+  when: not aws_cli_check.stat.exists
+
+- name: Allow binding to the VIP while this node does not hold it
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-vip.conf
+    content: "net.ipv4.ip_nonlocal_bind=1\n"
+    mode: "0644"
+  notify: Apply sysctl
+
+- name: Failover script (runs when this node becomes MASTER)
+  ansible.builtin.template:
+    src: aws-master.sh.j2
+    dest: /etc/keepalived/aws-master.sh
+    owner: root
+    group: root
+    mode: "0750"
+  notify: Restart keepalived
+
+- name: keepalived config
+  ansible.builtin.template:
+    src: keepalived.conf.j2
+    dest: /etc/keepalived/keepalived.conf
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart keepalived
+
+- name: Enable and start keepalived
+  ansible.builtin.service:
+    name: keepalived
+    state: started
+    enabled: true

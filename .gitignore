@@ -1,0 +1,7 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+tofu/.terraform.lock.hcl
+ansible/inventory.ini
+*.retry

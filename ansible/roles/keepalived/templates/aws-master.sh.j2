@@ -1,0 +1,33 @@
+#!/bin/bash
+# Managed by Ansible. Run by keepalived when this node becomes MASTER.
+# Moves the VIP (secondary private IP, plus the Elastic IP if enabled) to this node's ENI.
+export PATH=/usr/local/bin:/usr/bin:/bin
+exec >>/var/log/keepalived-aws.log 2>&1
+echo "$(date -Is) became MASTER on $(hostname)"
+
+VIP="{{ vip_private_ip }}"
+REGION="{{ aws_region }}"
+EIP_ALLOC="{{ vip_eip_alloc_id }}"
+
+TOKEN=$(curl -s -X PUT http://169.254.169.254/latest/api/token \
+  -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
+md() { curl -s -H "X-aws-ec2-metadata-token: $TOKEN" "http://169.254.169.254/latest/meta-data/$1"; }
+MAC=$(md mac)
+ENI=$(md "network/interfaces/macs/$MAC/interface-id")
+
+retry() { for _ in 1 2 3 4 5; do "$@" && return 0; sleep 2; done; return 1; }
+
+# 1. Move the private VIP onto this ENI
+retry aws ec2 assign-private-ip-addresses --region "$REGION" \
+  --network-interface-id "$ENI" \
+  --private-ip-addresses "$VIP" --allow-reassignment
+
+# 2. Point the Elastic IP at the VIP
+if [ -n "$EIP_ALLOC" ]; then
+  retry aws ec2 associate-address --region "$REGION" \
+    --allocation-id "$EIP_ALLOC" \
+    --network-interface-id "$ENI" \
+    --private-ip-address "$VIP" --allow-reassociation
+fi
+
+echo "$(date -Is) VIP $VIP moved to $ENI"
